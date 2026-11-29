@@ -55,6 +55,27 @@ describe("buildSlackDeliveryAlert", () => {
     expect(payload.text).toContain("delivery d-1 · mission 42");
     expect(payload.text).not.toContain("secret");
   });
+
+  it("escapes <!channel> in untrusted titles and logins", () => {
+    const payload = buildSlackDeliveryAlert({
+      ...PUSH_INPUT,
+      eventType: "pull_request",
+      actorLogin: "<!here>",
+      repo: "org/repo",
+      ref: "refs/heads/main",
+      body: {
+        action: "opened",
+        pull_request: { number: 17, title: "Fix <!channel> and <!everyone>" },
+        sender: { login: "<!here>" },
+        repository: { full_name: "org/repo" },
+      },
+    });
+    expect(payload.text).toContain("#17 Fix &lt;!channel&gt; and &lt;!everyone&gt;");
+    expect(payload.text).toContain("by &lt;!here&gt;");
+    expect(payload.text).not.toContain("<!channel>");
+    expect(payload.text).not.toContain("<!everyone>");
+    expect(payload.text).not.toContain("<!here>");
+  });
 });
 
 describe("notifySlackOfNewDelivery", () => {

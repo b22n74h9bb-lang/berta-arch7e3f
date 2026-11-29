@@ -1,9 +1,8 @@
 import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import type { CookieOptions } from "hono/utils/cookie";
 import { env } from "../lib/env";
 import { log } from "../lib/logger";
-import { getSessionCookieOptions } from "../lib/cookies";
+import { getSessionCookieOptions, getStateCookieOptions } from "../lib/cookies";
 import { Session } from "@contracts/constants";
 import { signSessionToken } from "../kimi/session";
 import { findUserByUnionId, setUserRole, upsertUser } from "../queries/users";
@@ -31,36 +30,53 @@ export function githubOAuthConfigured(): boolean {
   return Boolean(env.githubClientId && env.githubClientSecret);
 }
 
-function isLocalHost(host: string): boolean {
-  const hostname = host.split(":")[0]?.toLowerCase() ?? "";
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+class OauthRedirectUnconfiguredError extends Error {
+  constructor() {
+    super("GitHub OAuth redirect URL is not configured");
+  }
 }
 
-function stateCookieOptions(headers: Headers, maxAge = 600): CookieOptions {
-  const host = headers.get("x-forwarded-host") || headers.get("host") || "";
-  return { httpOnly: true, path: "/", sameSite: "Lax", secure: !isLocalHost(host), maxAge };
+function isLocalHost(host: string): boolean {
+  const value = host.trim().toLowerCase();
+  return (
+    value === "localhost"
+    || value === "127.0.0.1"
+    || value === "[::1]"
+    || value.startsWith("localhost:")
+    || value.startsWith("127.0.0.1:")
+    || value.startsWith("[::1]:")
+  );
 }
 
 function redirectUri(c: Context): string {
   if (env.githubOAuthRedirectUrl) return env.githubOAuthRedirectUrl;
-  const forwarded = c.req.header("x-forwarded-proto");
-  const host = c.req.header("x-forwarded-host") || c.req.header("host") || "localhost";
-  const proto = forwarded || (host.startsWith("localhost") || host.startsWith("127.0.0.1") ? "http" : "https");
-  return `${proto}://${host}/api/oauth/callback`;
+  if (process.env.NODE_ENV === "production") throw new OauthRedirectUnconfiguredError();
+  const host = c.req.header("host") || "";
+  if (!isLocalHost(host)) throw new OauthRedirectUnconfiguredError();
+  return `http://${host}/api/oauth/callback`;
 }
 
 function clearStateCookie(c: Context) {
-  setCookie(c, STATE_COOKIE, "", stateCookieOptions(c.req.raw.headers, 0));
+  setCookie(c, STATE_COOKIE, "", getStateCookieOptions(c.req.raw.headers, 0));
 }
 
 export function createGithubAuthorizeHandler() {
   return (c: Context) => {
     if (!githubOAuthConfigured()) return c.json({ error: "github_oauth_disabled" }, 404);
+    let callbackUrl: string;
+    try {
+      callbackUrl = redirectUri(c);
+    } catch (error) {
+      if (error instanceof OauthRedirectUnconfiguredError) {
+        return c.json({ error: "oauth_redirect_unconfigured" }, 503);
+      }
+      throw error;
+    }
     const state = `gh:${crypto.randomUUID()}`;
-    setCookie(c, STATE_COOKIE, state, stateCookieOptions(c.req.raw.headers));
+    setCookie(c, STATE_COOKIE, state, getStateCookieOptions(c.req.raw.headers));
     const url = new URL("https://github.com/login/oauth/authorize");
     url.searchParams.set("client_id", env.githubClientId);
-    url.searchParams.set("redirect_uri", redirectUri(c));
+    url.searchParams.set("redirect_uri", callbackUrl);
     url.searchParams.set("scope", GITHUB_SCOPE);
     url.searchParams.set("state", state);
     return c.redirect(url.toString(), 302);
@@ -187,13 +203,12 @@ export async function handleGithubCallback(c: Context) {
       name: (profile.name || profile.login).slice(0, 255),
       email,
       avatar: profile.avatar_url,
-      role: owner ? "admin" : "user",
       lastSignInAt: new Date(),
     });
     const user = await findUserByUnionId(unionId);
     if (!user) throw new Error("user missing after sign-in");
-    if (user.role !== (owner ? "admin" : "user")) {
-      await setUserRole(user.id, owner ? "admin" : "user");
+    if (owner && user.role !== "admin") {
+      await setUserRole(user.id, "admin");
     }
     const member = await touchMemberIdentity({
       githubId,

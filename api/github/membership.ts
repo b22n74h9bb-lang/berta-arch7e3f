@@ -126,9 +126,13 @@ export function reviewDecision(input: {
   };
 }
 
-export function oauthStatesMatch(queryState: string | undefined, cookieState: string | undefined): boolean {
+export function oauthStatesMatch(
+  queryState: string | undefined,
+  cookieState: string | undefined,
+  prefix = "gh:",
+): boolean {
   if (!queryState || !cookieState) return false;
-  if (!queryState.startsWith("gh:") || queryState.length < 8 || queryState.length > 200) return false;
+  if (!queryState.startsWith(prefix) || queryState.length < 8 || queryState.length > 200) return false;
   const left = Buffer.from(queryState);
   const right = Buffer.from(cookieState);
   if (left.length !== right.length) return false;

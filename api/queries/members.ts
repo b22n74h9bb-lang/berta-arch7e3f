@@ -1,6 +1,5 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as schema from "@db/schema";
-import { log } from "../lib/logger";
 import { getDb } from "./connection";
 import {
   NEW_MEMBER_SNAPSHOT,
@@ -16,37 +15,7 @@ const STATUS_RANK: Record<MemberStatus, number> = {
   revoked: 3,
 };
 
-let membersTableReady: Promise<void> | null = null;
-
-function ensureMembersTable(): Promise<void> {
-  if (!membersTableReady) {
-    membersTableReady = getDb()
-      .execute(sql.raw(`CREATE TABLE IF NOT EXISTS \`members\` (
-        \`id\` serial AUTO_INCREMENT NOT NULL,
-        \`githubId\` varchar(32) NOT NULL,
-        \`login\` varchar(255) NOT NULL,
-        \`status\` enum('pending','approved','rejected','revoked') NOT NULL DEFAULT 'pending',
-        \`role\` enum('admin','member') NOT NULL DEFAULT 'member',
-        \`sessionGeneration\` int NOT NULL DEFAULT 1,
-        \`userId\` bigint unsigned,
-        \`createdAt\` timestamp NOT NULL DEFAULT (now()),
-        \`updatedAt\` timestamp NOT NULL DEFAULT (now()),
-        \`decidedAt\` timestamp NULL,
-        CONSTRAINT \`members_id\` PRIMARY KEY(\`id\`),
-        CONSTRAINT \`members_github_idx\` UNIQUE(\`githubId\`)
-      )`))
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        membersTableReady = null;
-        log.error("members table is unavailable");
-        throw error;
-      });
-  }
-  return membersTableReady;
-}
-
 export async function findMemberByGithubId(githubId: string) {
-  await ensureMembersTable();
   const rows = await getDb()
     .select()
     .from(schema.members)
@@ -105,7 +74,6 @@ export async function touchMemberIdentity(input: {
 }
 
 export async function listMembers(ownerGithubId = "") {
-  await ensureMembersTable();
   const rows = await getDb().select().from(schema.members);
   return rows
     .slice()
@@ -130,7 +98,6 @@ export async function listMembers(ownerGithubId = "") {
 }
 
 export async function applyMemberDecision(githubId: string, next: MemberSnapshot) {
-  await ensureMembersTable();
   await getDb()
     .update(schema.members)
     .set({

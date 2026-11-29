@@ -197,6 +197,10 @@ describe("oauth state", () => {
     expect(oauthStatesMatch("gh:abc-12345", "gh:abc-12346")).toBe(false);
     expect(oauthStatesMatch("static", "static")).toBe(false);
     expect(oauthStatesMatch(undefined, "gh:abc-12345")).toBe(false);
+    expect(oauthStatesMatch("km:abc-12345", "km:abc-12345", "km:")).toBe(true);
+    expect(oauthStatesMatch("km:abc-12345", "km:abc-12346", "km:")).toBe(false);
+    expect(oauthStatesMatch("km:abc-12345", "km:abc-12345")).toBe(false);
+    expect(oauthStatesMatch("gh:abc-12345", "gh:abc-12345", "km:")).toBe(false);
   });
 
   it("reads a github id only from the github union form", () => {

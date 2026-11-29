@@ -16,7 +16,10 @@ export const env = {
   ownerUnionId: process.env.OWNER_UNION_ID ?? "",
   githubClientId: (process.env.GITHUB_CLIENT_ID ?? "").trim(),
   githubClientSecret: (process.env.GITHUB_CLIENT_SECRET ?? "").trim(),
-  githubOAuthRedirectUrl: (process.env.GITHUB_OAUTH_REDIRECT_URL ?? "").trim(),
+  /** Exact GitHub OAuth callback. Prefer reading live via this getter. */
+  get githubOAuthRedirectUrl() {
+    return (process.env.GITHUB_OAUTH_REDIRECT_URL ?? "").trim();
+  },
   ownerGithubId: (process.env.OWNER_GITHUB_ID ?? "").trim(),
   /** GitHub webhook HMAC secret. Prefer reading live via githubWebhookSecret(). */
   get githubWebhookSecret() {

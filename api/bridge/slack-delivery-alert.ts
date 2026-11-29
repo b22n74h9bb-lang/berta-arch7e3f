@@ -46,29 +46,39 @@ export function shouldAlertSlack(input: {
   return false;
 }
 
+function escapeSlackText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function slackText(value: string | null | undefined): string {
+  return value ? escapeSlackText(value) : "";
+}
+
 function readPullRequestLabel(body: unknown): string | undefined {
   if (!body || typeof body !== "object") return undefined;
   const pr = (body as { pull_request?: unknown }).pull_request;
   if (!pr || typeof pr !== "object") return undefined;
   const record = pr as { number?: unknown; title?: unknown };
   const number = typeof record.number === "number" ? `#${record.number}` : "";
-  const title = typeof record.title === "string" ? record.title.trim() : "";
+  const title = typeof record.title === "string" ? slackText(record.title.trim()) : "";
   const label = [number, title].filter(Boolean).join(" ");
   return label || undefined;
 }
 
 export function buildSlackDeliveryAlert(input: SlackDeliveryAlertInput): { text: string } {
   const action = readWebhookAction(input.body);
-  const parts = [input.eventType];
-  if (action) parts.push(action);
+  const parts = [slackText(input.eventType)];
+  if (action) parts.push(slackText(action));
   const pr = input.eventType === "pull_request" ? readPullRequestLabel(input.body) : undefined;
   if (pr) parts.push(pr);
-  const where = input.repo ? `${input.repo}${input.ref ? ` @ ${input.ref}` : ""}` : "github";
-  const actor = input.actorLogin ? ` by ${input.actorLogin}` : "";
+  const repo = slackText(input.repo);
+  const ref = slackText(input.ref);
+  const where = repo ? `${repo}${ref ? ` @ ${ref}` : ""}` : "github";
+  const actor = input.actorLogin ? ` by ${slackText(input.actorLogin)}` : "";
   const mission = input.missionRecordId ? ` · mission ${input.missionRecordId}` : "";
   const text = [
     `New GitHub delivery stored: ${parts.join(" ")} on ${where}${actor}`,
-    `delivery ${input.deliveryId}${mission}`,
+    `delivery ${slackText(input.deliveryId)}${mission}`,
   ].join("\n").slice(0, 1000);
   return { text };
 }

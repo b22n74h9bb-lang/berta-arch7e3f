@@ -46,7 +46,7 @@ Copy from `.env.example`. Fill on the **host only**.
 | `OWNER_GITHUB_ID` | backend | GitHub numeric id of the owner. This is not the team allowlist. |
 | `GITHUB_CLIENT_ID` | backend | GitHub OAuth app client id. Public in the authorize redirect. |
 | `GITHUB_CLIENT_SECRET` | backend | GitHub OAuth client secret. Server only. |
-| `GITHUB_OAUTH_REDIRECT_URL` | backend | Exact callback, `https://app.bertapp.life/api/oauth/callback` |
+| `GITHUB_OAUTH_REDIRECT_URL` | backend | Required in production. Exact callback, `https://app.bertapp.life/api/oauth/callback`. Authorize fails closed without a trusted callback. |
 | `GITHUB_WEBHOOK_SECRET` | backend | HMAC for `POST /api/webhooks/github`. Host/Environment only. Ingress fails closed when unset. |
 | `KIMI_AGENTGW_API_KEY` | backend | Gateway chat/images — **not** OAuth login |
 | `KIMI_AGENTGW_BASE_URL` | backend | Include `/coding/v1` suffix |
@@ -63,7 +63,7 @@ Sign-in and profile refresh write `login` and `userId` only. They never write `s
 
 Kimi sign-in has no approval flow of its own yet. A Kimi session can read mission data only when its union id equals `OWNER_UNION_ID`. Any other Kimi session stays pending and gets no mission, chat, or sandbox data. Approval does not share one person's tasks with another; data queries stay scoped to that user id.
 
-Before the first boot of this change, apply the schema while the current app is still up (`npm run db:push` from a host checkout that has `DATABASE_URL`). The running server also creates `members` if that table is missing, so an existing owner session is not dropped when the new process starts. Then rebuild, because the pending screen is in the frontend. Do not put secret values in compose, Slack, or the PR.
+Before the first boot of this change, apply the schema while the current app is still up (`npm run db:push` from a host checkout that has `DATABASE_URL`, or pipe `db/migrations/0002_members.sql`). The app no longer creates the `members` table from a request path. Then rebuild, because the pending screen is in the frontend. Do not put secret values in compose, Slack, or the PR.
 
 ---
 

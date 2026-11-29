@@ -81,8 +81,9 @@ export async function authenticateRequest(headers: Headers): Promise<SessionUser
     githubId,
     ownerGithubId: env.ownerGithubId,
   });
-  const role = verifiedOwner ? "admin" : "user";
-  if (user.role !== role) await setUserRole(user.id, role);
+  // Promote a verified owner only. Never demote a stored admin on a later request.
+  if (verifiedOwner && user.role !== "admin") await setUserRole(user.id, "admin");
+  const role = verifiedOwner ? "admin" : user.role;
   if (!githubId) return { ...user, role, verifiedOwner };
   const member = await touchMemberIdentity({
     githubId,

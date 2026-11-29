@@ -1,16 +1,17 @@
 import type { Context } from "hono";
-import { setCookie } from "hono/cookie";
+import { getCookie, setCookie } from "hono/cookie";
 import * as jose from "jose";
 import * as cookie from "cookie";
 import { env } from "../lib/env";
-import { getSessionCookieOptions } from "../lib/cookies";
+import { getSessionCookieOptions, getStateCookieOptions } from "../lib/cookies";
 import { Session } from "@contracts/constants";
 import { Errors } from "@contracts/errors";
+import { loginRedirect } from "@contracts/oauth";
 import { signSessionToken, verifySessionToken } from "./session";
 import { users as kimiUsers } from "./platform";
 import { findUserByUnionId, setUserRole, upsertUser } from "../queries/users";
 import { touchMemberIdentity } from "../queries/members";
-import { githubIdFromUnion, isVerifiedOwner, sessionAccess } from "../github/membership";
+import { githubIdFromUnion, isVerifiedOwner, oauthStatesMatch, sessionAccess } from "../github/membership";
 import { handleGithubCallback } from "../github/auth";
 import type { TokenResponse } from "./types";
 import type { User } from "@db/schema";
@@ -107,6 +108,66 @@ export async function authenticateRequest(headers: Headers): Promise<SessionUser
   };
 }
 
+const STATE_COOKIE = "km_oauth_state";
+
+class OauthRedirectUnconfiguredError extends Error {
+  constructor() {
+    super("Kimi OAuth redirect URL is not configured");
+  }
+}
+
+function isLocalHost(host: string): boolean {
+  const value = host.trim().toLowerCase();
+  return (
+    value === "localhost"
+    || value === "127.0.0.1"
+    || value === "[::1]"
+    || value.startsWith("localhost:")
+    || value.startsWith("127.0.0.1:")
+    || value.startsWith("[::1]:")
+  );
+}
+
+function redirectUri(c: Context): string {
+  if (env.kimiOAuthRedirectUrl) return env.kimiOAuthRedirectUrl;
+  if (process.env.NODE_ENV === "production") throw new OauthRedirectUnconfiguredError();
+  const host = c.req.header("host") || "";
+  if (!isLocalHost(host)) throw new OauthRedirectUnconfiguredError();
+  return `http://${host}/api/oauth/callback`;
+}
+
+function clearStateCookie(c: Context) {
+  setCookie(c, STATE_COOKIE, "", getStateCookieOptions(c.req.raw.headers, 0));
+}
+
+export function kimiOAuthConfigured(): boolean {
+  return Boolean(env.appId && env.appSecret && env.kimiAuthUrl);
+}
+
+export function createKimiAuthorizeHandler() {
+  return (c: Context) => {
+    if (!kimiOAuthConfigured()) return c.json({ error: "kimi_oauth_disabled" }, 404);
+    let callbackUrl: string;
+    try {
+      callbackUrl = redirectUri(c);
+    } catch (error) {
+      if (error instanceof OauthRedirectUnconfiguredError) {
+        return c.json({ error: "oauth_redirect_unconfigured" }, 503);
+      }
+      throw error;
+    }
+    const state = `km:${crypto.randomUUID()}`;
+    setCookie(c, STATE_COOKIE, state, getStateCookieOptions(c.req.raw.headers));
+    const url = new URL(`${env.kimiAuthUrl}/api/oauth/authorize`);
+    url.searchParams.set("client_id", env.appId);
+    url.searchParams.set("redirect_uri", callbackUrl);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("scope", "profile");
+    url.searchParams.set("state", state);
+    return c.redirect(url.toString(), 302);
+  };
+}
+
 export function createOAuthCallbackHandler() {
   return async (c: Context) => {
     const state = c.req.query("state");
@@ -114,14 +175,19 @@ export function createOAuthCallbackHandler() {
     const code = c.req.query("code");
     const error = c.req.query("error");
     const errorDescription = c.req.query("error_description");
+    const cookieState = getCookie(c, STATE_COOKIE);
+    clearStateCookie(c);
     if (error) {
       if (error === "access_denied") return c.redirect("/", 302);
       return c.json({ error, error_description: errorDescription }, 400);
     }
     if (!code || !state) return c.json({ error: "code and state are required" }, 400);
+    if (!oauthStatesMatch(state, cookieState, "km:")) {
+      return c.redirect(loginRedirect("invalid_state"), 302);
+    }
     try {
-      const redirectUri = atob(state);
-      const tokenResp = await exchangeAuthCode(code, redirectUri);
+      const callbackUrl = redirectUri(c);
+      const tokenResp = await exchangeAuthCode(code, callbackUrl);
       const { userId } = await verifyAccessToken(tokenResp.access_token);
       const userProfile = await kimiUsers.getProfile(tokenResp.access_token);
       if (!userProfile) throw new Error("Failed to fetch user profile from Kimi Open");
@@ -139,6 +205,9 @@ export function createOAuthCallbackHandler() {
       });
       return c.redirect("/", 302);
     } catch (error) {
+      if (error instanceof OauthRedirectUnconfiguredError) {
+        return c.json({ error: "oauth_redirect_unconfigured" }, 503);
+      }
       console.error("[OAuth] Callback failed", error);
       return c.json({ error: "OAuth callback failed" }, 500);
     }

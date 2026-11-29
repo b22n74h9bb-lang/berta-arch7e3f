@@ -12,5 +12,6 @@ export const Paths = {
   login: "/login",
   oauthCallback: "/api/oauth/callback",
   githubAuthorize: "/api/oauth/github",
+  kimiAuthorize: "/api/oauth/kimi",
   githubWebhook: "/api/webhooks/github",
 } as const;

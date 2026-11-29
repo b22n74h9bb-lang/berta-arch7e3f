@@ -20,6 +20,12 @@ export const env = {
   get githubOAuthRedirectUrl() {
     return (process.env.GITHUB_OAUTH_REDIRECT_URL ?? "").trim();
   },
+  /** Exact Kimi OAuth callback. Falls back to the shared GitHub callback URL. Prefer reading live via this getter. */
+  get kimiOAuthRedirectUrl() {
+    const dedicated = (process.env.KIMI_OAUTH_REDIRECT_URL ?? "").trim();
+    if (dedicated) return dedicated;
+    return (process.env.GITHUB_OAUTH_REDIRECT_URL ?? "").trim();
+  },
   ownerGithubId: (process.env.OWNER_GITHUB_ID ?? "").trim(),
   /** GitHub webhook HMAC secret. Prefer reading live via githubWebhookSecret(). */
   get githubWebhookSecret() {

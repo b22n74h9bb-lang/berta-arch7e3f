@@ -7,7 +7,7 @@ import { createContext } from "./context";
 import { env } from "./lib/env";
 import { healthReport, listenHostname } from "./lib/health";
 import { pingDb } from "./queries/connection";
-import { createOAuthCallbackHandler } from "./kimi/auth";
+import { createKimiAuthorizeHandler, createOAuthCallbackHandler } from "./kimi/auth";
 import { createGithubAuthorizeHandler } from "./github/auth";
 import { createGithubWebhookHandler } from "./bridge/github-webhook";
 import { Paths } from "@contracts/constants";
@@ -68,6 +68,7 @@ app.use("*", async (c, next) => {
 
 // Keep body limits route-scoped so bodyless requests work through the dev server.
 app.use("/api/trpc/*", bodyLimit({ maxSize: 50 * 1024 * 1024 }));
+app.get(Paths.kimiAuthorize, createKimiAuthorizeHandler());
 app.get(Paths.githubAuthorize, createGithubAuthorizeHandler());
 app.get(Paths.oauthCallback, createOAuthCallbackHandler());
 app.post(Paths.githubWebhook, bodyLimit({ maxSize: 1024 * 1024 }), createGithubWebhookHandler());

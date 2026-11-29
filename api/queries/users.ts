@@ -27,8 +27,8 @@ export function userSignInWrite(data: InsertUser, isOwner: boolean): {
   updateSet: Partial<InsertUser>;
 } {
   const values: InsertUser = { ...data };
-  const { role: _role, ...fields } = data;
-  const updateSet: Partial<InsertUser> = { lastSignInAt: new Date(), ...fields };
+  const updateSet: Partial<InsertUser> = { lastSignInAt: new Date(), ...data };
+  delete updateSet.role;
   if (isOwner) {
     values.role = "admin";
     updateSet.role = "admin";

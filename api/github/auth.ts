@@ -1,9 +1,8 @@
 import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import type { CookieOptions } from "hono/utils/cookie";
 import { env } from "../lib/env";
 import { log } from "../lib/logger";
-import { getSessionCookieOptions } from "../lib/cookies";
+import { getSessionCookieOptions, getStateCookieOptions } from "../lib/cookies";
 import { Session } from "@contracts/constants";
 import { signSessionToken } from "../kimi/session";
 import { findUserByUnionId, setUserRole, upsertUser } from "../queries/users";
@@ -49,13 +48,6 @@ function isLocalHost(host: string): boolean {
   );
 }
 
-function stateCookieOptions(headers: Headers, maxAge = 600): CookieOptions {
-  const production = process.env.NODE_ENV === "production";
-  const host = headers.get("host") || "";
-  const localhost = !production && isLocalHost(host);
-  return { httpOnly: true, path: "/", sameSite: "Lax", secure: !localhost, maxAge };
-}
-
 function redirectUri(c: Context): string {
   if (env.githubOAuthRedirectUrl) return env.githubOAuthRedirectUrl;
   if (process.env.NODE_ENV === "production") throw new OauthRedirectUnconfiguredError();
@@ -65,7 +57,7 @@ function redirectUri(c: Context): string {
 }
 
 function clearStateCookie(c: Context) {
-  setCookie(c, STATE_COOKIE, "", stateCookieOptions(c.req.raw.headers, 0));
+  setCookie(c, STATE_COOKIE, "", getStateCookieOptions(c.req.raw.headers, 0));
 }
 
 export function createGithubAuthorizeHandler() {
@@ -81,7 +73,7 @@ export function createGithubAuthorizeHandler() {
       throw error;
     }
     const state = `gh:${crypto.randomUUID()}`;
-    setCookie(c, STATE_COOKIE, state, stateCookieOptions(c.req.raw.headers));
+    setCookie(c, STATE_COOKIE, state, getStateCookieOptions(c.req.raw.headers));
     const url = new URL("https://github.com/login/oauth/authorize");
     url.searchParams.set("client_id", env.githubClientId);
     url.searchParams.set("redirect_uri", callbackUrl);

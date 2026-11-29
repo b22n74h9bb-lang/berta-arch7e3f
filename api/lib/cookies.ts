@@ -26,6 +26,11 @@ export function getSessionCookieOptions(headers: Headers): CookieOptions {
   return { httpOnly: true, path: "/", sameSite: "Lax", secure: !localhost };
 }
 
+/** Short-lived OAuth state cookies share the session cookie's Lax/Secure policy. */
+export function getStateCookieOptions(headers: Headers, maxAge = 600): CookieOptions {
+  return { ...getSessionCookieOptions(headers), maxAge };
+}
+
 export function clearedSessionCookie(headers: Headers): string {
   const opts = getSessionCookieOptions(headers);
   return cookie.serialize(Session.cookieName, "", {

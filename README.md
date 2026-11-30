@@ -1,94 +1,108 @@
-# Berta — ARCH7E3F Mission Control
+# berta-codemode-mcp
 
-An installable, mobile-first mission-control PWA for Berta: authenticated AI chat, voice interaction, persistent ARCH7E3F mission state, explicit approvals, and sandbox-job tracking.
+A Code Mode MCP server exposing **`search`** and **`execute`** to an MCP client, built on
+Cloudflare Code Mode (`openApiMcpServer()` from `@cloudflare/codemode/mcp`).
 
-- **Purpose / rules:** [`MISSION.md`](./MISSION.md)
-- **Deploy + webhook handover (names only):** [`HANDOVER.md`](./HANDOVER.md)
-- **Bandwagon cutover pack:** [`deploy/BANDWAGON.md`](./deploy/BANDWAGON.md)
+It publishes the GitHub REST API through that pattern:
 
-## What is implemented
+- **`search`** runs model-written code against the OpenAPI document *inside the sandbox* and
+  returns only the operations the caller asked for. The document never enters the model context.
+- **`execute`** runs model-written code that reaches GitHub only through `codemode.request()`.
+  The GitHub token is added by the host callback; it is never in the sandbox, in a tool result,
+  or in the spec document.
+- The sandbox has **no outbound network** (`DynamicWorkerExecutor` defaults to
+  `globalOutbound: null`), so generated code cannot take the credential anywhere.
 
-- React 19 + TypeScript + Vite + Tailwind CSS frontend
-- Hono + tRPC 11 backend with SuperJSON
-- MySQL persistence through Drizzle ORM
-- Kimi OAuth and JWT account sessions
-- Server-side AI calls with runtime model selection and typed error handling
-- Direct image creation from the console: one-tap dialog → gateway generation → object storage, with the result previewed immediately and archived as a sandbox job record
-- Voice input and spoken replies where the browser supports them
-- Local screen preview; frames are not sent to Berta
-- Mission objectives, tasks, Rabbit-mode settings, and credit planning limits
-- Persistent sandbox queue records and approval/rejection controls
-- Installable PWA with a service worker, application-shell cache, manifest, and Apple touch icons
+## Policy
 
-## Important behavior
+Enforced in [`src/policy.ts`](src/policy.ts), tested in [`tests/policy.test.ts`](tests/policy.test.ts):
 
-The sandbox does **not** pretend to execute code. Jobs are persisted as queue records until a real isolated executor is connected. Runtime URLs are saved as unverified, and no Claw token is stored by the app.
+| Rule | Value |
+| --- | --- |
+| Methods | `GET` only — writes are refused before any network call |
+| Paths | one repository (`REPO_OWNER/REPO_NAME`) plus `/user` and `/rate_limit` |
+| Traversal | `..` refused; paths must start with `/` |
+| Missing token | fails closed |
+| Result size | ~6,000 tokens, then `--- TRUNCATED ---` (Code Mode default) |
+| Execution timeout | 30 s |
 
-AI and mission data require a network connection. The mission credit budget is a planning control; it does not change actual subscription or gateway quota.
+Writes are off on purpose. Turning them on is a separate, named decision — the request callback
+is where per-operation approval would have to go, because `openApiMcpServer()` does not provide
+durable approval for each request inside `execute`.
 
-Image generation calls the agent gateway's `generate_image` tool from the server, downloads the result, and uploads it to platform object storage. Only the storage key is persisted (`sandboxJobs.output = "storage:<key>"`); short-lived presigned URLs are minted at render time. Every generation attempt and stored byte consumes the site owner's quota, and a failed attempt is never retried automatically — the failure is written to the job record and chat log instead.
+## The OpenAPI document
 
-ARCH7E3F keeps molecular CRISPR evidence separate from aggregate public-reaction analysis. It excludes mouse-derived core data, human experimentation, individual targeting, de-anonymization, manipulation, and causal claims linking molecular findings to complex social behavior.
+The official GitHub document is 14.3 MB / 842 paths and parses to hundreds of MB — it does not
+fit a Worker isolate. `scripts/build-spec.mjs` trims it at build time to the read surface this
+instance may use anyway (130 paths) and prunes `components` to the schemas those operations
+reference: **748 KB**, bundled with the Worker. `SPEC_URL` overrides it at runtime for testing.
 
-## Requirements
+The trimmed document is generated, not committed (`.gitignore`), because it is a build artifact:
+`deploy.sh` runs the build before it typechecks. Running `npm run typecheck` on a clean checkout
+without `npm run spec` first will fail on the missing `spec/` file — that order matters.
 
-- Node.js 22+
-- MySQL-compatible database
-- Kimi OAuth application credentials
-- Kimi agent gateway credentials for AI chat and image generation
-- Platform object storage resource (`KIMI_STORAGE_RESOURCE_ID`) for generated media
-
-Copy the environment template and fill in your own values:
-
-```bash
-cp .env.example .env
-```
-
-Never commit `.env` or expose `KIMI_AGENTGW_API_KEY`, `KIMI_AGENTGW_BASE_URL`, `APP_SECRET`, or `DATABASE_URL` to browser code.
-
-## Development
+## Deploy (on the Host)
 
 ```bash
-npm install
-npm run db:push
-npm run dev
+./deploy.sh
 ```
 
-The development server runs on port 3000. The PNG application icons are restored automatically during `npm install` from the Base64 text assets in `assets/`.
+It installs, rebuilds the spec, typechecks, runs the policy tests, deploys, sets
+`MCP_TOKEN` and `GITHUB_TOKEN` as Worker secrets, and prints the URL. The MCP token is
+generated locally and saved to `~/.berta-codemode/mcp-token` (mode 600) — not printed.
 
-## Verification and production
+Secrets, if you prefer doing it by hand:
 
 ```bash
-npm run check
-npm run build
-npm start
+npx wrangler secret put MCP_TOKEN      # bearer token MCP clients must present
+npx wrangler secret put GITHUB_TOKEN   # read-only token; stays in the Worker
 ```
 
-The production server serves `dist/public` and the bundled `dist/boot.js` backend.
+## Connect
 
-## Docker
+MCP endpoint: `https://berta-codemode-mcp.<your-subdomain>.workers.dev/mcp`
+Health (no auth): `https://berta-codemode-mcp.<your-subdomain>.workers.dev/healthz`
+
+Client config, e.g. a Cloudflare Agents-style entry:
+
+```json
+{
+  "mcpServers": {
+    "berta-github": {
+      "type": "http",
+      "url": "https://berta-codemode-mcp.<your-subdomain>.workers.dev/mcp",
+      "headers": { "Authorization": "Bearer <MCP_TOKEN>" }
+    }
+  }
+}
+```
+
+A typical call is one outer tool call: `search` to find the operation, then `execute` with
+`codemode.request({ method: "GET", path: "/repos/<owner>/<repo>/issues", query: { state: "open" } })`
+and code that returns only the fields you need.
+
+## Smoke test
+
+From any machine with node 20+ and network:
 
 ```bash
-docker build -t berta-arch7e3f .
-docker run --env-file .env -p 3000:3000 berta-arch7e3f
+MCP_URL=https://berta-codemode-mcp.<subdomain>.workers.dev/mcp MCP_TOKEN=... node scripts/smoke.mjs
 ```
 
-## Install on iPhone
+It asserts, in order: the client connects; the server exposes `search` and `execute`; a program
+runs against the spec; a program calls GitHub and only the result comes back; the sandbox has no
+outbound network; a write is refused by policy. Exit 0 and `SMOKE PASS` is the receipt.
 
-1. Open the deployed app in Safari.
-2. Tap **Share**.
-3. Choose **Add to Home Screen**.
-4. Open Berta from the icon and sign in.
+## Verification status
 
-## Project map
+| Check | Where | Result |
+| --- | --- | --- |
+| `tsc --noEmit` (TS 5.9) | seat, 2026-11-30 | exit 0 |
+| `node --test tests/policy.test.ts` | seat | 10/10 pass |
+| spec build | seat | 842 → 130 paths, 748 KB |
+| clean-clone build | seat, 2026-11-30 | pending in this commit's receipt |
+| bundle + deploy | Host | pending — Ariel runs `./deploy.sh` |
+| live MCP smoke | Host or seat | pending |
 
-- `src/` — mobile-first React interface
-- `api/` — Hono/tRPC backend, authentication, AI provider, media generation, and queries
-- `db/` — Drizzle schema and seed scaffold
-- `contracts/` — shared types and constants
-- `public/` — manifest, service worker, and generated icon destinations
-- `assets/` — text-encoded source assets used by the icon restoration script
-
-## License
-
-No license has been selected yet. All rights remain with the repository owner until one is added.
+Code Mode itself is marked experimental by Cloudflare; pin versions after the first install if
+this becomes load-bearing.

@@ -88,7 +88,6 @@ docker run --env-file .env -p 3000:3000 berta-arch7e3f
 - `contracts/` — shared types and constants
 - `public/` — manifest, service worker, and generated icon destinations
 - `assets/` — text-encoded source assets used by the icon restoration script
-- `codemode/` — Code Mode MCP server (TICKET-1130-CODEMODE), a separate deployable; see [`codemode/README.md`](./codemode/README.md)
 
 ## License
 

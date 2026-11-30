@@ -42,5 +42,3 @@ build/
 # Test coverage
 coverage/
 .nyc_output/
-
-# Code Mode MCP server (TICKET-1130-CODEMODE): its own .gitignore lives in codemode/

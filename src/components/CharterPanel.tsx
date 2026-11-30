@@ -13,7 +13,7 @@ function formatWhen(value: Date): string {
 export function CharterPanel() {
   const utils = trpc.useUtils();
   const state = trpc.berta.charter.state.useQuery(undefined, { refetchOnWindowFocus: false });
-  const [draft, setDraft] = useState("");
+  const [storedDraft, setStoredDraft] = useState("");
   const [dirty, setDirty] = useState(false);
   const [previewVersion, setPreviewVersion] = useState<number | null>(null);
   const seenVersion = useRef(0);
@@ -28,21 +28,22 @@ export function CharterPanel() {
     const version = state.data.active?.version ?? 0;
     if (version < seenVersion.current) return;
     seenVersion.current = version;
-    setDraft(state.data.active?.body ?? "");
+    setStoredDraft(state.data.active?.body ?? "");
   }, [dirty, previewVersion, state.data]);
 
-  useEffect(() => {
-    if (previewVersion === null || dirty || !preview.data) return;
-    if (preview.data.version !== previewVersion) return;
-    setDraft(preview.data.body);
-  }, [dirty, preview.data, previewVersion]);
+  // A previewed version is what the editor shows until the operator edits it.
+  const previewBody =
+    previewVersion !== null && !dirty && preview.data?.version === previewVersion
+      ? preview.data.body
+      : null;
+  const draft = previewBody ?? storedDraft;
 
   const save = trpc.berta.charter.save.useMutation({
     onSuccess: async (saved) => {
       seenVersion.current = saved.version;
       setPreviewVersion(null);
       setDirty(false);
-      setDraft(saved.body);
+      setStoredDraft(saved.body);
       await utils.berta.charter.state.invalidate();
       await utils.berta.charter.version.invalidate();
       toast.success(saved.unchanged
@@ -56,7 +57,7 @@ export function CharterPanel() {
       seenVersion.current = saved.version;
       setPreviewVersion(null);
       setDirty(false);
-      setDraft(saved.body);
+      setStoredDraft(saved.body);
       await utils.berta.charter.state.invalidate();
       await utils.berta.charter.version.invalidate();
       toast.success(saved.unchanged
@@ -90,7 +91,7 @@ export function CharterPanel() {
     }
     setPreviewVersion(null);
     setDirty(true);
-    setDraft(loaded.body);
+    setStoredDraft(loaded.body);
     toast.success(loaded.body === activeBody
       ? "Loaded. This already matches the active charter."
       : "Loaded into the editor. Save to store a new version.");
@@ -131,7 +132,7 @@ export function CharterPanel() {
               onClick={() => {
                 setPreviewVersion(null);
                 setDirty(false);
-                setDraft(activeBody ?? "");
+                setStoredDraft(activeBody ?? "");
               }}
             >
               Show active
@@ -158,7 +159,7 @@ export function CharterPanel() {
         placeholder="Paste charter markdown here."
         onChange={(event) => {
           setDirty(true);
-          setDraft(event.target.value);
+          setStoredDraft(event.target.value);
         }}
         disabled={state.isLoading || save.isPending}
       />

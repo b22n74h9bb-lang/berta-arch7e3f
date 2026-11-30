@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, ChevronRight, Plus, Rabbit, Save } from "lucide-react";
 import { toast } from "sonner";
 import { trpc } from "@/providers/trpc";
@@ -13,13 +13,15 @@ const statusLabels: Record<MissionTask["status"], string> = {
 
 export function MissionPanel({ data }: { data: BertaData }) {
   const { mission, tasks } = data;
-  const [objective, setObjective] = useState(mission.objective);
+  const [objectiveDraft, setObjectiveDraft] = useState<string | null>(null);
   const [newTask, setNewTask] = useState("");
   const utils = trpc.useUtils();
-  useEffect(() => setObjective(mission.objective), [mission.objective]);
+  // The server value is the source of truth; a draft only overrides it while the operator edits.
+  const objective = objectiveDraft ?? mission.objective;
   const refresh = () => void utils.berta.bootstrap.invalidate();
   const updateMission = trpc.berta.updateMission.useMutation({
     onSuccess: () => {
+      setObjectiveDraft(null);
       refresh();
       toast.success("Mission settings saved.");
     },
@@ -89,7 +91,7 @@ export function MissionPanel({ data }: { data: BertaData }) {
         <textarea
           className="objective-editor"
           value={objective}
-          onChange={(event) => setObjective(event.target.value)}
+          onChange={(event) => setObjectiveDraft(event.target.value)}
           rows={7}
           maxLength={8000}
         />

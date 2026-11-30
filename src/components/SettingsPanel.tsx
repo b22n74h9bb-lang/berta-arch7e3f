@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Download, ExternalLink, LogOut, Mic2, Save, ShieldCheck, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
@@ -11,15 +11,17 @@ import type { BertaData } from "@/types/berta";
 export function SettingsPanel({ data }: { data: BertaData }) {
   const { mission } = data;
   const { user, logout } = useAuth();
-  const [runtimeUrl, setRuntimeUrl] = useState(mission.runtimeUrl ?? "");
-  const [creditBudget, setCreditBudget] = useState(mission.creditBudget);
+  const [runtimeUrlDraft, setRuntimeUrlDraft] = useState<string | null>(null);
+  const [creditBudgetDraft, setCreditBudgetDraft] = useState<number | null>(null);
   const [installOpen, setInstallOpen] = useState(false);
   const utils = trpc.useUtils();
-  useEffect(() => setRuntimeUrl(mission.runtimeUrl ?? ""), [mission.runtimeUrl]);
-  useEffect(() => setCreditBudget(mission.creditBudget), [mission.creditBudget]);
+  // The server value is the source of truth; a draft only overrides it while the operator edits.
+  const runtimeUrl = runtimeUrlDraft ?? mission.runtimeUrl ?? "";
+  const creditBudget = creditBudgetDraft ?? mission.creditBudget;
   const refresh = () => void utils.berta.bootstrap.invalidate();
   const updateMission = trpc.berta.updateMission.useMutation({
     onSuccess: () => {
+      setCreditBudgetDraft(null);
       refresh();
       toast.success("Settings saved.");
     },
@@ -27,6 +29,7 @@ export function SettingsPanel({ data }: { data: BertaData }) {
   });
   const saveConnection = trpc.berta.saveConnection.useMutation({
     onSuccess: () => {
+      setRuntimeUrlDraft(null);
       refresh();
       toast.success("Runtime address saved as unverified. No connection test was performed.");
     },
@@ -57,7 +60,7 @@ export function SettingsPanel({ data }: { data: BertaData }) {
         >
           <label htmlFor="runtime-url">Runtime HTTPS URL</label>
           <div className="inline-form">
-            <input id="runtime-url" type="url" value={runtimeUrl} onChange={(event) => setRuntimeUrl(event.target.value)} placeholder="https://your-runtime.example" />
+            <input id="runtime-url" type="url" value={runtimeUrl} onChange={(event) => setRuntimeUrlDraft(event.target.value)} placeholder="https://your-runtime.example" />
             <button type="submit" className="button button--primary" disabled={saveConnection.isPending}><Save size={16} /> Save</button>
           </div>
         </form>
@@ -84,7 +87,7 @@ export function SettingsPanel({ data }: { data: BertaData }) {
             <p>A planning limit for Rabbit mode. It does not modify your actual Kimi subscription or gateway quota.</p>
           </div>
           <div className="budget-editor">
-            <input aria-label="Mission credit budget" type="number" min={1} max={10000} value={creditBudget} onChange={(event) => setCreditBudget(Number(event.target.value))} />
+            <input aria-label="Mission credit budget" type="number" min={1} max={10000} value={creditBudget} onChange={(event) => setCreditBudgetDraft(Number(event.target.value))} />
             <button type="button" className="icon-button" onClick={() => updateMission.mutate({ creditBudget })} disabled={creditBudget < 1 || creditBudget > 10000} aria-label="Save credit budget"><Save size={16} /></button>
           </div>
         </div>

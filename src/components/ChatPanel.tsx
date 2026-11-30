@@ -17,7 +17,9 @@ type ImageResult = { jobId: number; key: string; url: string; sizeBytes: number 
 export function ChatPanel({ messages, voiceReplies }: { messages: ChatMessage[]; voiceReplies: boolean }) {
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
-  const [voiceSupported, setVoiceSupported] = useState(true);
+  const [voiceSupported] = useState(
+    () => Boolean(window.SpeechRecognition ?? window.webkitSpeechRecognition),
+  );
   const [screenOpen, setScreenOpen] = useState(false);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
   const [imageOpen, setImageOpen] = useState(false);
@@ -61,7 +63,9 @@ export function ChatPanel({ messages, voiceReplies }: { messages: ChatMessage[];
     setInput("");
     sendChat.mutate({ content });
   };
-  sendRef.current = sendMessage;
+  useEffect(() => {
+    sendRef.current = sendMessage;
+  });
 
   const openImageDialog = () => {
     setImageResult(null);
@@ -84,10 +88,7 @@ export function ChatPanel({ messages, voiceReplies }: { messages: ChatMessage[];
 
   useEffect(() => {
     const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
-    if (!Recognition) {
-      setVoiceSupported(false);
-      return;
-    }
+    if (!Recognition) return;
     const recognition = new Recognition();
     recognition.lang = navigator.language || "en-US";
     recognition.continuous = false;

@@ -1,6 +1,5 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as schema from "@db/schema";
-import { log } from "../lib/logger";
 import { getDb } from "./connection";
 import {
   hashPluginToken,
@@ -13,48 +12,13 @@ import {
 } from "../bridge/plugins";
 import type { PluginAction } from "../bridge/security";
 
-let pluginsTablesReady: Promise<void> | null = null;
-
-function ensurePluginTables(): Promise<void> {
-  if (!pluginsTablesReady) {
-    pluginsTablesReady = (async () => {
-      const db = getDb();
-      await db.execute(sql.raw(`CREATE TABLE IF NOT EXISTS \`plugins\` (
-        \`id\` serial AUTO_INCREMENT NOT NULL,
-        \`name\` varchar(120) NOT NULL,
-        \`version\` varchar(64) NOT NULL,
-        \`scopes\` text NOT NULL,
-        \`status\` enum('pending','approved','revoked') NOT NULL DEFAULT 'pending',
-        \`tokenGeneration\` int NOT NULL DEFAULT 1,
-        \`createdAt\` timestamp NOT NULL DEFAULT (now()),
-        \`updatedAt\` timestamp NOT NULL DEFAULT (now()),
-        \`decidedAt\` timestamp NULL,
-        CONSTRAINT \`plugins_id\` PRIMARY KEY(\`id\`),
-        CONSTRAINT \`plugins_name_version_idx\` UNIQUE(\`name\`, \`version\`)
-      )`));
-      await db.execute(sql.raw(`CREATE TABLE IF NOT EXISTS \`plugin_tokens\` (
-        \`id\` serial AUTO_INCREMENT NOT NULL,
-        \`pluginId\` bigint unsigned NOT NULL,
-        \`tokenHash\` varchar(64) NOT NULL,
-        \`generation\` int NOT NULL DEFAULT 1,
-        \`createdAt\` timestamp NOT NULL DEFAULT (now()),
-        \`revokedAt\` timestamp NULL,
-        CONSTRAINT \`plugin_tokens_id\` PRIMARY KEY(\`id\`),
-        CONSTRAINT \`plugin_tokens_hash_idx\` UNIQUE(\`tokenHash\`)
-      )`));
-    })()
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        pluginsTablesReady = null;
-        log.error("plugin tables are unavailable");
-        throw error;
-      });
-  }
-  return pluginsTablesReady;
-}
+/*
+ * The tables are created by db/migrations/0003_plugins.sql, not here. The
+ * request path must never need DDL rights, and a create-on-first-use raced
+ * with itself on a cold start.
+ */
 
 export async function listPlugins() {
-  await ensurePluginTables();
   const rows = await getDb().select().from(schema.plugins);
   return rows
     .slice()
@@ -72,7 +36,6 @@ export async function listPlugins() {
 }
 
 export async function findPluginById(id: number) {
-  await ensurePluginTables();
   const rows = await getDb()
     .select()
     .from(schema.plugins)
@@ -86,7 +49,6 @@ export async function registerPlugin(input: {
   version: string;
   scopes: readonly PluginAction[];
 }) {
-  await ensurePluginTables();
   const name = input.name.trim().slice(0, 120);
   const version = input.version.trim().slice(0, 64);
   if (!name || !version) {
@@ -124,7 +86,6 @@ export async function applyPluginDecision(input: {
   | { ok: true; status: PluginStatus; token: string | null }
   | { ok: false; reason: "not_found" | "already_revoked" | "already_approved" }
 > {
-  await ensurePluginTables();
   const existing = await findPluginById(input.pluginId);
   if (!existing) return { ok: false, reason: "not_found" };
 
@@ -164,7 +125,6 @@ export async function applyPluginDecision(input: {
 }
 
 export async function findPluginByToken(token: string) {
-  await ensurePluginTables();
   const tokenHash = hashPluginToken(token);
   const rows = await getDb()
     .select({

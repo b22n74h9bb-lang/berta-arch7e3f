@@ -8,22 +8,24 @@ import { charters } from "@db/schema";
 import { log } from "../lib/logger";
 import { getDb } from "./connection";
 import { CharterStorageError } from "../charter/errors";
-import { CHARTERS_TABLE_SQL } from "../charter/table-sql";
 
-let chartersTableReady: Promise<void> | null = null;
+/*
+ * The table is created by db/migrations/0001_charters.sql, not from a request
+ * path. Creating it here meant the application needed DDL rights in production
+ * and that a missing migration looked like a transient error instead of a
+ * deployment mistake.
+ */
 
-function ensureChartersTable(): Promise<void> {
-  if (!chartersTableReady) {
-    chartersTableReady = getDb()
-      .execute(sql.raw(CHARTERS_TABLE_SQL))
-      .then(() => undefined)
-      .catch(() => {
-        chartersTableReady = null;
-        log.error("charters table is unavailable");
-        throw new CharterStorageError();
-      });
+/** Keeps the storage-error contract while the DDL lives in the migration. */
+async function charterQuery<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    log.error("charters query failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw error instanceof CharterStorageError ? error : new CharterStorageError();
   }
-  return chartersTableReady;
 }
 
 function toVersion(row: {
@@ -43,40 +45,35 @@ function toVersion(row: {
 }
 
 export async function latestCharter(): Promise<CharterVersion | null> {
-  await ensureChartersTable();
-  const rows = await getDb()
-    .select()
-    .from(charters)
-    .orderBy(desc(charters.version))
-    .limit(1);
+  const rows = await charterQuery(async () =>
+    getDb().select().from(charters).orderBy(desc(charters.version)).limit(1),
+  );
   const row = rows.at(0);
   return row ? toVersion(row) : null;
 }
 
 export async function charterByVersion(version: number): Promise<CharterVersion | null> {
-  await ensureChartersTable();
-  const rows = await getDb()
-    .select()
-    .from(charters)
-    .where(eq(charters.version, version))
-    .limit(1);
+  const rows = await charterQuery(async () =>
+    getDb().select().from(charters).where(eq(charters.version, version)).limit(1),
+  );
   const row = rows.at(0);
   return row ? toVersion(row) : null;
 }
 
 export async function listCharterHistory(): Promise<CharterHistoryItem[]> {
-  await ensureChartersTable();
-  const rows = await getDb()
-    .select({
-      version: charters.version,
-      createdAt: charters.createdAt,
-      authorUserId: charters.authorUserId,
-      restoredFromVersion: charters.restoredFromVersion,
-      chars: sql<number>`char_length(${charters.body})`,
-    })
-    .from(charters)
-    .orderBy(desc(charters.version))
-    .limit(CHARTER_HISTORY_LIMIT);
+  const rows = await charterQuery(async () =>
+    getDb()
+      .select({
+        version: charters.version,
+        createdAt: charters.createdAt,
+        authorUserId: charters.authorUserId,
+        restoredFromVersion: charters.restoredFromVersion,
+        chars: sql<number>`char_length(${charters.body})`,
+      })
+      .from(charters)
+      .orderBy(desc(charters.version))
+      .limit(CHARTER_HISTORY_LIMIT),
+  );
   return rows.map((row) => ({
     version: row.version,
     createdAt: row.createdAt,
@@ -87,12 +84,13 @@ export async function listCharterHistory(): Promise<CharterHistoryItem[]> {
 }
 
 export async function insertCharterVersion(row: CharterVersion): Promise<void> {
-  await ensureChartersTable();
-  await getDb().insert(charters).values({
-    version: row.version,
-    body: row.body,
-    authorUserId: row.authorUserId,
-    restoredFromVersion: row.restoredFromVersion,
-    createdAt: row.createdAt,
+  await charterQuery(async () => {
+    await getDb().insert(charters).values({
+      version: row.version,
+      body: row.body,
+      authorUserId: row.authorUserId,
+      restoredFromVersion: row.restoredFromVersion,
+      createdAt: row.createdAt,
+    });
   });
 }

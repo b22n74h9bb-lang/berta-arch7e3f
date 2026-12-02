@@ -25,8 +25,23 @@ export const createRouter = t.router;
 export const createCallerFactory = t.createCallerFactory;
 export const publicQuery = t.procedure;
 
+/**
+ * When the session could not be checked (database or key fetch down), the answer
+ * is 503 — not 401. A 401 tells the person to sign in again, which cannot work
+ * during an outage and hides the outage from the operator.
+ */
+function assertAuthServiceAvailable(ctx: TrpcContext): void {
+  if (ctx.authFailure === "unavailable") {
+    throw new TRPCError({
+      code: "SERVICE_UNAVAILABLE",
+      message: "Authentication is temporarily unavailable. Please retry shortly.",
+    });
+  }
+}
+
 const requireAuth = t.middleware(async (opts) => {
   const { ctx, next } = opts;
+  assertAuthServiceAvailable(ctx);
   if (!ctx.user) {
     throw new TRPCError({ code: "UNAUTHORIZED", message: ErrorMessages.unauthenticated });
   }
@@ -60,6 +75,7 @@ export const approvedQuery = authedQuery.use(requireApproved);
 export const adminQuery = approvedQuery.use(requireRole("admin"));
 
 export const ownerCharterQuery = t.procedure.use(async (opts) => {
+  assertAuthServiceAvailable(opts.ctx);
   const access = charterAccess(opts.ctx.user ?? null);
   if (!access.ok) throw charterAccessError(access.reason);
   const user = opts.ctx.user;

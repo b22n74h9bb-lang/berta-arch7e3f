@@ -32,6 +32,8 @@ export const users = mysqlTable("users", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().notNull().$onUpdate(() => new Date()),
   lastSignInAt: timestamp("lastSignInAt").defaultNow().notNull(),
+  /** Bumped on logout; every token issued before the bump stops verifying. */
+  sessionGeneration: int("sessionGeneration").notNull().default(1),
 });
 
 export const missions = mysqlTable(

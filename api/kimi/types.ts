@@ -9,7 +9,10 @@ export type TokenResponse = {
 export type SessionPayload = {
   unionId: string;
   clientId: string;
+  /** Member generation: membership revocation (approved/revoked/role). */
   sessionGeneration?: number;
+  /** User generation: session revocation for every identity, Kimi-only included. */
+  userSessionGeneration?: number;
 };
 
 export type UserProfile = {

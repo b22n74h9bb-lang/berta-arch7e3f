@@ -8,6 +8,7 @@ import { Session } from "@contracts/constants";
 import { Errors } from "@contracts/errors";
 import { loginRedirect } from "@contracts/oauth";
 import { signSessionToken, verifySessionToken } from "./session";
+import { sessionIsCurrent } from "./revocation";
 import { users as kimiUsers } from "./platform";
 import { findUserByUnionId, setUserRole, upsertUser } from "../queries/users";
 import { touchMemberIdentity } from "../queries/members";
@@ -27,7 +28,13 @@ export function isStaleSessionError(error: unknown): error is StaleSessionError 
   return error instanceof StaleSessionError;
 }
 
-export type SessionUser = User & {
+export type SessionUser = Omit<User, "sessionGeneration"> & {
+  /**
+   * Present on every stored row (NOT NULL DEFAULT 1). Optional in the type so
+   * hand-built fixtures that predate the column still describe a real user;
+   * a missing value reads as "never revoked".
+   */
+  sessionGeneration?: number;
   membership?: MembershipView;
   verifiedOwner: boolean;
 };
@@ -68,13 +75,19 @@ export async function authenticateRequest(headers: Headers): Promise<SessionUser
   const cookies = cookie.parse(headers.get("cookie") || "");
   const token = cookies[Session.cookieName];
   if (!token) {
-    console.warn("[auth] No session cookie found in request.");
     throw Errors.forbidden("Invalid authentication token.");
   }
   const claim = await verifySessionToken(token);
   if (!claim) throw Errors.forbidden("Invalid authentication token.");
   const user = await findUserByUnionId(claim.unionId);
   if (!user) throw Errors.forbidden("User not found. Please re-login.");
+  // Logout bumps users.sessionGeneration; a token minted before that bump is stale.
+  if (!sessionIsCurrent({
+    tokenGeneration: claim.userSessionGeneration,
+    userGeneration: user.sessionGeneration ?? 1,
+  })) {
+    throw new StaleSessionError();
+  }
   const githubId = githubIdFromUnion(claim.unionId);
   const verifiedOwner = isVerifiedOwner({
     unionId: claim.unionId,

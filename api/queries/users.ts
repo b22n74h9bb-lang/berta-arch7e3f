@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as schema from "@db/schema";
 import type { InsertUser } from "@db/schema";
 import { githubIdFromUnion, isOwnerGithubId } from "../github/membership";
@@ -39,6 +39,25 @@ export function userSignInWrite(data: InsertUser, isOwner: boolean): {
 export async function upsertUser(data: InsertUser) {
   const { values, updateSet } = userSignInWrite(data, isOwnerUnion(data.unionId));
   await getDb().insert(schema.users).values(values).onDuplicateKeyUpdate({ set: updateSet });
+}
+
+/**
+ * Bumps the session generation. Every token issued before this call stops
+ * verifying on the next request — which is what logout has to mean when the
+ * token itself cannot be taken back from whoever copied it.
+ */
+export async function rotateUserSession(userId: number): Promise<number> {
+  const db = getDb();
+  await db
+    .update(schema.users)
+    .set({ sessionGeneration: sql`${schema.users.sessionGeneration} + 1` })
+    .where(eq(schema.users.id, userId));
+  const rows = await db
+    .select({ sessionGeneration: schema.users.sessionGeneration })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId))
+    .limit(1);
+  return rows.at(0)?.sessionGeneration ?? 1;
 }
 
 export async function setUserRole(userId: number, role: "user" | "admin") {

@@ -1,6 +1,8 @@
 export const Session = {
   cookieName: "kimi_sid",
-  maxAgeMs: 365 * 24 * 60 * 60 * 1000,
+  /** Cookie lifetime. Kept equal to the token lifetime so the cookie cannot outlive the credential it carries. */
+  maxAgeMs: 30 * 24 * 60 * 60 * 1000,
+  tokenTtlSeconds: 30 * 24 * 60 * 60,
 } as const;
 
 export const ErrorMessages = {

@@ -1,14 +1,41 @@
 import "dotenv/config";
 
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value && process.env.NODE_ENV === "production") throw new Error(`Missing required environment variable: ${name}`);
-  return value ?? "";
+/**
+ * True only inside the test runner. Tests import modules that read env at load
+ * time and supply their own stub values, so they must not need real secrets.
+ */
+const isTestRun = process.env.NODE_ENV === "test" || process.env.VITEST === "true" || process.env.VITEST === "1";
+
+/**
+ * A required value, or the process refuses to start.
+ *
+ * This used to throw only when `NODE_ENV === "production"`. A build started
+ * without `NODE_ENV` therefore came up with `APP_SECRET = ""` and signed session
+ * tokens with an empty HS256 key — a signature anyone can produce. Production is
+ * not a variable we can trust to be set (it is exactly the variable that was
+ * missing), so the check is now unconditional.
+ */
+function required(name: string, minLength = 1): string {
+  const value = (process.env[name] ?? "").trim();
+  if (isTestRun) return value;
+  if (!value) {
+    throw new Error(
+      `Refusing to start: ${name} is not set. `
+      + "An empty secret here would sign sessions that anyone can forge.",
+    );
+  }
+  if (value.length < minLength) {
+    throw new Error(`Refusing to start: ${name} is shorter than the required ${minLength} characters.`);
+  }
+  return value;
 }
+
+/** Shortest session signing key we accept. HS256 keys below this are guessable. */
+const APP_SECRET_MIN_LENGTH = 32;
 
 export const env = {
   appId: required("APP_ID"),
-  appSecret: required("APP_SECRET"),
+  appSecret: required("APP_SECRET", APP_SECRET_MIN_LENGTH),
   isProduction: process.env.NODE_ENV === "production",
   databaseUrl: required("DATABASE_URL"),
   kimiAuthUrl: required("KIMI_AUTH_URL"),

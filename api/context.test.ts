@@ -1,30 +1,35 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Errors } from "@contracts/errors";
 
-const authenticateRequest = vi.fn<() => Promise<unknown>>();
-
-vi.mock("./kimi/auth", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./kimi/auth")>();
-  return { ...actual, authenticateRequest: () => authenticateRequest() };
+/*
+ * The real kimi/auth module builds a JWKS URL from the environment at import
+ * time, so the mock must not load it. These stand-ins keep the two behaviours
+ * context.ts actually depends on: the error class and the type guard.
+ */
+const { StaleSessionError, authenticateRequest } = vi.hoisted(() => {
+  class StaleSessionError extends Error {}
+  const authenticateRequest = vi.fn();
+  return { StaleSessionError, authenticateRequest };
 });
 
+vi.mock("./kimi/auth", () => ({
+  authenticateRequest: (): Promise<unknown> => authenticateRequest(),
+  isStaleSessionError: (error: unknown): boolean => error instanceof StaleSessionError,
+  StaleSessionError,
+}));
+
 const { createContext } = await import("./context");
-const { StaleSessionError } = await import("./kimi/auth");
-const { Errors } = await import("@contracts/errors");
 
 function opts(headers: Record<string, string> = {}) {
   return {
     req: new Request("http://localhost/api/trpc/x", { headers }),
     resHeaders: new Headers(),
-    info: { isBatchCall: false, calls: [], type: "query" as const, accept: null, signal: undefined },
+    info: { isBatchCall: false, calls: [], type: "query", accept: null, signal: undefined },
     context: {},
   } as unknown as Parameters<typeof createContext>[0];
 }
 
 describe("createContext", () => {
-  beforeEach(() => {
-    authenticateRequest.mockReset();
-  });
-
   it("keeps a signed-out visitor signed out", async () => {
     authenticateRequest.mockRejectedValue(Errors.forbidden("Invalid authentication token."));
     const ctx = await createContext(opts());
@@ -44,7 +49,7 @@ describe("createContext", () => {
     authenticateRequest.mockRejectedValue(new StaleSessionError());
     const ctx = await createContext(opts({ cookie: "sess=abc" }));
     expect(ctx.authFailure).toBeUndefined();
-    expect(ctx.resHeaders.get("set-cookie")).toContain("Max-Age=0");
+    expect(ctx.resHeaders.get("set-cookie") ?? "").toContain("Max-Age=0");
   });
 
   it("passes the signed-in user through", async () => {

@@ -12,10 +12,13 @@ import {
   loadAccount,
   markRetry,
   openLedger,
+  readLastAccount,
   receiveRemote,
   reconnect,
   recordSyncState,
+  releaseSessionAccess,
   restoreLedger,
+  writeLastAccount,
   type HeldAction,
   type LocalRecord,
   type Operation,
@@ -313,5 +316,51 @@ describe("offline continuity ledger", () => {
     expect(loaded.ledger.records).toEqual([]);
     expect(store.data["berta.offline.v1.account-a"]).toBe("{not-json");
     expect(LEDGER_VERSION).toBe(1);
+  });
+
+  it("rejects malformed payloads instead of adopting them", () => {
+    const created = applyLocal(emptyLedger(), operation());
+    if (!created.ok) throw new Error("apply failed");
+    const badRemote = receiveRemote(created.ledger, {
+      id: "note-1",
+      accountId: "account-a",
+      kind: "note",
+      title: "Bad remote",
+      body: "x",
+      status: "todo",
+      revision: Number.NaN,
+      deleted: false,
+      updatedAt: "2026-12-02T00:00:00.000Z",
+    } as LocalRecord);
+    expect(badRemote.outcome).toBe("rejected-invalid");
+    expect(listRecords(badRemote.ledger, "account-a")[0]?.title).toBe("Capture the offline note");
+
+    const badShape = restoreLedger(JSON.stringify({
+      version: 1,
+      records: [{ id: "note-1", accountId: "account-a" }],
+      outbox: [],
+      held: [],
+      conflicts: [],
+      acked: [],
+    }));
+    expect(badShape).toEqual({ ok: false, reason: "corrupt" });
+
+    const badOp = applyLocal(emptyLedger(), {
+      ...operation(),
+      status: "nope",
+    } as unknown as Operation);
+    expect(badOp).toEqual({ ok: false, ledger: emptyLedger(), reason: "invalid" });
+  });
+
+  it("clears the remembered-account pointer on session release without deleting notes", () => {
+    const created = applyLocal(emptyLedger(), operation());
+    if (!created.ok) throw new Error("apply failed");
+    const store = memoryStore();
+    expect(commitAccount(store, "account-a", created.ledger).ok).toBe(true);
+    writeLastAccount(store, "account-a");
+    expect(readLastAccount(store)).toBe("account-a");
+    releaseSessionAccess(store);
+    expect(readLastAccount(store)).toBeNull();
+    expect(listRecords(loadAccount(store, "account-a").ledger, "account-a")).toHaveLength(1);
   });
 });

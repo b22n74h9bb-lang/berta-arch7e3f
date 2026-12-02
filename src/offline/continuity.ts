@@ -105,6 +105,15 @@ export function restoreLedger(raw: string): { ok: true; ledger: Ledger } | { ok:
   if (!Array.isArray(candidate.records) || !Array.isArray(candidate.outbox) || !Array.isArray(candidate.held) || !Array.isArray(candidate.conflicts) || !Array.isArray(candidate.acked)) {
     return { ok: false, reason: "corrupt" };
   }
+  if (
+    !candidate.records.every(isLocalRecord)
+    || !candidate.outbox.every(isOutboxItem)
+    || !candidate.held.every(isHeldAction)
+    || !candidate.conflicts.every(isConflict)
+    || !candidate.acked.every(isAck)
+  ) {
+    return { ok: false, reason: "corrupt" };
+  }
   return {
     ok: true,
     ledger: {
@@ -132,7 +141,7 @@ export function recordSyncState(ledger: Ledger, recordId: string): SyncState | "
 }
 
 export function applyLocal(ledger: Ledger, operation: Operation, byteCap = LEDGER_BYTE_CAP): { ok: true; ledger: Ledger; duplicate: boolean } | { ok: false; ledger: Ledger; reason: "full" | "invalid" } {
-  if (!operation.id || !operation.accountId || !operation.recordId) {
+  if (!isOperation(operation)) {
     return { ok: false, ledger, reason: "invalid" };
   }
   if (operation.kind === "upsert" && operation.title.trim().length < 3) {
@@ -190,7 +199,8 @@ export function markRetry(ledger: Ledger, operationId: string): Ledger {
   };
 }
 
-export function receiveRemote(ledger: Ledger, remote: LocalRecord): { ledger: Ledger; outcome: "adopted" | "ignored-stale" | "conflict" } {
+export function receiveRemote(ledger: Ledger, remote: LocalRecord): { ledger: Ledger; outcome: "adopted" | "ignored-stale" | "conflict" | "rejected-invalid" } {
+  if (!isLocalRecord(remote)) return { ledger, outcome: "rejected-invalid" };
   const local = ledger.records.find((record) => record.id === remote.id);
   if (local && local.accountId !== remote.accountId) {
     return { ledger: addConflict(ledger, remote, "account"), outcome: "conflict" };
@@ -216,7 +226,7 @@ export function receiveRemote(ledger: Ledger, remote: LocalRecord): { ledger: Le
 }
 
 export function holdAction(ledger: Ledger, action: HeldAction, byteCap = LEDGER_BYTE_CAP): { ok: true; ledger: Ledger; duplicate: boolean } | { ok: false; ledger: Ledger; reason: "full" | "invalid" } {
-  if (!action.id || !action.accountId || !action.payload.trim()) return { ok: false, ledger, reason: "invalid" };
+  if (!isHeldAction(action) || !action.payload.trim()) return { ok: false, ledger, reason: "invalid" };
   if (ledger.held.some((held) => held.id === action.id)) return { ok: true, ledger, duplicate: true };
   const next: Ledger = { ...ledger, held: [...ledger.held, { ...action, state: "held" }] };
   if (byteLength(serializeLedger(next)) > byteCap) return { ok: false, ledger, reason: "full" };
@@ -340,6 +350,11 @@ export function clearLastAccount(store: Store): void {
   }
 }
 
+/** Drop the remembered-account pointer on logout or revocation. Notes stay under their account key and stay unread without the pointer. */
+export function releaseSessionAccess(store: Store): void {
+  clearLastAccount(store);
+}
+
 function sameContent(local: LocalRecord, remote: LocalRecord): boolean {
   return local.title === remote.title
     && local.body === remote.body
@@ -353,6 +368,89 @@ function readStored(store: Store, accountId: string): { ok: true; raw: string | 
   } catch {
     return { ok: false };
   }
+}
+
+const RECORD_STATUSES = new Set<RecordStatus>(["todo", "active", "done", "blocked"]);
+const CONFLICT_REASONS = new Set<ConflictReason>(["edit-vs-edit", "edit-vs-delete", "stale-revision", "out-of-order", "account"]);
+const HELD_KINDS = new Set<HeldAction["kind"]>(["publish", "permission", "purchase", "external"]);
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function isRecordStatus(value: unknown): value is RecordStatus {
+  return typeof value === "string" && RECORD_STATUSES.has(value as RecordStatus);
+}
+
+function isConflictReason(value: unknown): value is ConflictReason {
+  return typeof value === "string" && CONFLICT_REASONS.has(value as ConflictReason);
+}
+
+function isLocalRecord(value: unknown): value is LocalRecord {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Partial<LocalRecord>;
+  return isNonEmptyString(record.id)
+    && isNonEmptyString(record.accountId)
+    && (record.kind === "task" || record.kind === "note")
+    && typeof record.title === "string"
+    && typeof record.body === "string"
+    && isRecordStatus(record.status)
+    && Number.isInteger(record.revision)
+    && (record.revision as number) >= 0
+    && typeof record.deleted === "boolean"
+    && isNonEmptyString(record.updatedAt);
+}
+
+function isOperation(value: unknown): value is Operation {
+  if (!value || typeof value !== "object") return false;
+  const operation = value as Partial<Operation>;
+  return isNonEmptyString(operation.id)
+    && isNonEmptyString(operation.accountId)
+    && isNonEmptyString(operation.recordId)
+    && (operation.kind === "upsert" || operation.kind === "delete")
+    && Number.isInteger(operation.baseRevision)
+    && (operation.baseRevision as number) >= 0
+    && typeof operation.title === "string"
+    && typeof operation.body === "string"
+    && isRecordStatus(operation.status)
+    && isNonEmptyString(operation.createdAt);
+}
+
+function isOutboxItem(value: unknown): value is OutboxItem {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<OutboxItem>;
+  return isOperation(item.operation)
+    && (item.state === "pending" || item.state === "conflict")
+    && Number.isInteger(item.attempts)
+    && (item.attempts as number) >= 0
+    && (item.reason === undefined || isConflictReason(item.reason));
+}
+
+function isHeldAction(value: unknown): value is HeldAction {
+  if (!value || typeof value !== "object") return false;
+  const action = value as Partial<HeldAction>;
+  return isNonEmptyString(action.id)
+    && isNonEmptyString(action.accountId)
+    && typeof action.kind === "string"
+    && HELD_KINDS.has(action.kind as HeldAction["kind"])
+    && typeof action.payload === "string"
+    && action.state === "held"
+    && isNonEmptyString(action.createdAt);
+}
+
+function isConflict(value: unknown): value is Conflict {
+  if (!value || typeof value !== "object") return false;
+  const conflict = value as Partial<Conflict>;
+  return isNonEmptyString(conflict.recordId)
+    && isNonEmptyString(conflict.operationId)
+    && isNonEmptyString(conflict.accountId)
+    && isConflictReason(conflict.reason);
+}
+
+function isAck(value: unknown): value is Ack {
+  if (!value || typeof value !== "object") return false;
+  const ack = value as Partial<Ack>;
+  return isNonEmptyString(ack.id) && isNonEmptyString(ack.accountId);
 }
 
 function byteLength(value: string): number {

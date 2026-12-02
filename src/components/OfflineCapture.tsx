@@ -35,7 +35,11 @@ export function OfflineCapture({ accountId }: { accountId: string }) {
           ? "That note belongs to another account and was not saved."
           : stored.reason === "full"
             ? "This device store is full. The note was not saved."
-            : "Set a passphrase before sealing this store.");
+            : stored.reason === "sealed"
+              ? "These notes are sealed. Enter the passphrase; a plaintext save will not replace them."
+              : stored.reason === "unavailable"
+                ? "This device store could not be read. The note was not saved."
+                : "Set a passphrase before sealing this store.");
         return false;
       }
       ledgerRef.current = next;

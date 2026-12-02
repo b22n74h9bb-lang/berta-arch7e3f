@@ -1,3 +1,4 @@
+import { releaseSessionAccess } from "@/offline/continuity";
 import { trpc } from "@/providers/trpc";
 import { useCallback, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
@@ -7,6 +8,11 @@ type UseAuthOptions = {
   redirectOnUnauthenticated?: boolean;
   redirectPath?: string;
 };
+
+function dropRememberedOfflineAccount(): void {
+  if (typeof window === "undefined") return;
+  releaseSessionAccess(window.localStorage);
+}
 
 export function useAuth(options?: UseAuthOptions) {
   const { redirectOnUnauthenticated = false, redirectPath = LOGIN_PATH } = options ?? {};
@@ -20,11 +26,16 @@ export function useAuth(options?: UseAuthOptions) {
   const sessionDead = (error as { data?: { code?: string } } | null)?.data?.code === "UNAUTHORIZED";
   const logoutMutation = trpc.auth.logout.useMutation({
     onSuccess: async () => {
+      dropRememberedOfflineAccount();
       await utils.invalidate();
       navigate(redirectPath);
     },
   });
   const logout = useCallback(() => logoutMutation.mutate(), [logoutMutation]);
+
+  useEffect(() => {
+    if (sessionDead) dropRememberedOfflineAccount();
+  }, [sessionDead]);
 
   useEffect(() => {
     if (redirectOnUnauthenticated && !isLoading && !user) {

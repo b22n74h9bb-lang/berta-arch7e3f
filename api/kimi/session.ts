@@ -1,13 +1,25 @@
 import * as jose from "jose";
 import { Session } from "@contracts/constants";
 import { env } from "../lib/env";
+import { findUserByUnionId } from "../queries/users";
 import type { SessionPayload } from "./types";
 
 const JWT_ALG = "HS256";
 
 export async function signSessionToken(payload: SessionPayload): Promise<string> {
+  // The generation is read from the row rather than passed in, so every sign-in
+  // path carries it whether or not its caller remembered to.
+  const current = payload.userSessionGeneration === undefined
+    ? await findUserByUnionId(payload.unionId).catch(() => undefined)
+    : undefined;
+  const claims: SessionPayload = {
+    ...payload,
+    ...(payload.userSessionGeneration === undefined && current
+      ? { userSessionGeneration: current.sessionGeneration }
+      : {}),
+  };
   const secret = new TextEncoder().encode(env.appSecret);
-  return new jose.SignJWT(payload)
+  return new jose.SignJWT(claims)
     .setProtectedHeader({ alg: JWT_ALG })
     .setIssuedAt()
     // Kept equal to Session.maxAgeMs: a cookie that outlives its token only

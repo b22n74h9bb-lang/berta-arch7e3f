@@ -5,7 +5,7 @@ import { clearedSessionCookie } from "./lib/cookies";
 import { adminQuery, authedQuery, createRouter } from "./middleware";
 import type { SessionUser } from "./kimi/auth";
 import { applyMemberDecision, findMemberByGithubId, listMembers } from "./queries/members";
-import { setUserRole } from "./queries/users";
+import { rotateUserSession, setUserRole } from "./queries/users";
 import { presentedMembership, reviewDecision } from "./github/membership";
 
 function presentUser(user: SessionUser) {
@@ -32,7 +32,10 @@ const decisionInput = z.object({
 
 export const authRouter = createRouter({
   me: authedQuery.query(({ ctx }) => presentUser(ctx.user)),
-  logout: authedQuery.mutation(({ ctx }) => {
+  logout: authedQuery.mutation(async ({ ctx }) => {
+    // Revoke first, then clear. Clearing the cookie alone leaves the token valid
+    // everywhere it was copied to, for as long as it lives.
+    await rotateUserSession(ctx.user.id);
     ctx.resHeaders.append("set-cookie", clearedSessionCookie(ctx.req.headers));
     return { success: true };
   }),

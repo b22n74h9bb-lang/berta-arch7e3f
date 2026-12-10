@@ -12,7 +12,8 @@
     "postinstall": "node scripts/restore-icons.mjs",
     "check": "tsc -b",
     "format": "prettier --write .",
-    "test": "vitest run",
+    "test": "vitest run && node --experimental-strip-types --test codemode/tests/policy.test.ts codemode/tests/node-executor.test.ts",
+    "test:codemode": "node --experimental-strip-types --test codemode/tests/policy.test.ts codemode/tests/node-executor.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push"

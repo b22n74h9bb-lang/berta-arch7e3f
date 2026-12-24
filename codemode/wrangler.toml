@@ -1,0 +1,19 @@
+name = "berta-codemode-mcp"
+main = "src/server.ts"
+upload_source_maps = true
+compatibility_date = "2026-11-30"
+compatibility_flags = ["nodejs_compat"]
+
+# Sandbox for model-written code (DynamicWorkerExecutor creates one Worker per run).
+[[worker_loaders]]
+binding = "LOADER"
+
+[vars]
+REPO_OWNER = "b22n74h9bb-lang"
+REPO_NAME = "berta-arch7e3f"
+# Optional: point at a smaller/alternate OpenAPI document.
+# SPEC_URL = "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json"
+
+# Secrets (never in this file):
+#   wrangler secret put GITHUB_TOKEN   # read-only token, stays in the Worker, never enters the sandbox
+#   wrangler secret put MCP_TOKEN      # bearer token MCP clients must present

@@ -71,6 +71,16 @@ export default function Home() {
           <span><strong>BERTA</strong><small>ARCH7E3F</small></span>
         </button>
         <div className="topbar__status">
+          {pending > 0 && (
+            <button
+              type="button"
+              className="pending-pill"
+              onClick={() => navigate("sandbox")}
+              aria-label={String(pending) + (pending === 1 ? " pending approval — open sandbox" : " pending approvals — open sandbox")}
+            >
+              {pending} {pending === 1 ? "APPROVAL" : "APPROVALS"}
+            </button>
+          )}
           <span className="runtime-pill"><span className="status-dot" />{data.mission.runtimeStatus === "unverified" ? "RUNTIME UNVERIFIED" : "LOCAL AI"}</span>
           <span className={`rabbit-pill ${data.mission.rabbitMode ? "is-active" : ""}`}>
             <Rabbit size={14} />{data.mission.rabbitMode ? "RABBIT ON" : "RABBIT OFF"}
@@ -84,7 +94,7 @@ export default function Home() {
         </div>
         <nav>
           {views.map(({ id, label, icon: Icon }) => (
-            <button key={id} type="button" className={view === id ? "is-active" : ""} onClick={() => navigate(id)}>
+            <button key={id} type="button" className={view === id ? "is-active" : ""} aria-current={view === id ? "page" : undefined} onClick={() => navigate(id)}>
               <Icon size={19} /><span>{label}</span>
               {id === "sandbox" && pending > 0 && <b>{pending}</b>}
               {id === "settings" && accessRequests > 0 && <b>{accessRequests}</b>}
@@ -115,7 +125,7 @@ export default function Home() {
       </main>
       <nav className="mobile-nav" aria-label="Primary navigation">
         {views.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" className={view === id ? "is-active" : ""} onClick={() => navigate(id)}>
+          <button key={id} type="button" className={view === id ? "is-active" : ""} aria-current={view === id ? "page" : undefined} onClick={() => navigate(id)}>
             <span className="mobile-nav__icon">
               <Icon size={20} />
               {id === "sandbox" && pending > 0 && <b>{pending}</b>}

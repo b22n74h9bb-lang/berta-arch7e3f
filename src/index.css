@@ -430,3 +430,166 @@
 .plugin-scope-option { display: flex; align-items: center; gap: 8px; color: var(--text-primary); font-size: 13px; }
 .plugin-token-once { margin-top: 12px; padding: 12px; border: 1px dashed var(--surface-border); border-radius: 8px; display: grid; gap: 8px; }
 .plugin-token-once code { word-break: break-all; font: 600 12px/1.5 "JetBrains Mono", monospace; }
+
+/* T-15: phone-first mobile UX & owner console login polish */
+button, a, input, textarea, select { touch-action: manipulation; }
+
+.topbar {
+  padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left));
+}
+.main-content {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+.message-list, .suggestion-row {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.pending-pill {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in oklch, var(--state-warning) 55%, var(--surface-border));
+  border-radius: 5px;
+  background: color-mix(in oklch, var(--state-warning) 12%, var(--surface-panel));
+  color: var(--state-warning);
+  font: 700 11px/1 "JetBrains Mono", monospace;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.login-shell {
+  position: relative;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding:
+    max(20px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  background:
+    radial-gradient(circle at 50% 24%, color-mix(in oklch, var(--action-primary) 9%, transparent), transparent 52%),
+    var(--surface-page);
+}
+.login-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 420px;
+  display: grid;
+  gap: 20px;
+  padding: 24px 20px;
+  border: 1px solid var(--surface-border);
+  border-radius: 10px;
+  background: var(--surface-panel);
+}
+.login-card__brand {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.login-card__brand h1 {
+  margin: 0;
+  font-size: clamp(24px, 6.5vw, 30px);
+  font-weight: 650;
+  letter-spacing: -.03em;
+  line-height: 1.15;
+}
+.login-card__lead {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.login-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 13px;
+  border: 1px solid color-mix(in oklch, var(--state-warning) 50%, var(--surface-border));
+  border-radius: 7px;
+  background: color-mix(in oklch, var(--state-warning) 8%, var(--surface-page));
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.login-notice svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--state-warning);
+}
+.login-providers {
+  display: grid;
+  gap: 14px;
+}
+.login-provider {
+  display: grid;
+  gap: 6px;
+}
+.login-provider__button {
+  width: 100%;
+}
+.login-provider__hint {
+  margin: 0;
+  color: var(--text-tertiary);
+  font: 500 11px/1.45 "JetBrains Mono", monospace;
+}
+.login-provider__hint strong {
+  color: var(--text-secondary);
+  letter-spacing: .06em;
+}
+.login-gateway {
+  display: grid;
+  gap: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--surface-border);
+}
+.login-gateway p {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 639px) {
+  /* Prevent iOS Safari forced viewport zoom on input/textarea/select focus */
+  .chat-composer textarea,
+  .image-form textarea,
+  .objective-editor,
+  .inline-form input,
+  .field input,
+  .field select,
+  .connection-form input,
+  .budget-editor input,
+  .task-row select {
+    font-size: 16px;
+  }
+  /* Apple HIG 44px minimum touch targets on mobile */
+  .button--small,
+  .suggestion-row button,
+  .task-row select,
+  .pending-pill {
+    min-height: 44px;
+  }
+  /* Keep voice stage, messages, and composer thumb-reachable on phone screens */
+  .voice-stage {
+    min-height: 248px;
+    padding: 15px;
+  }
+  .voice-stage__center {
+    gap: 12px;
+    padding: 12px 0;
+  }
+  .voice-orb {
+    width: 120px;
+    height: 120px;
+  }
+  .message-list {
+    height: clamp(260px, 46dvh, 410px);
+  }
+}

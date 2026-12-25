@@ -8,6 +8,8 @@
     "spec": "node scripts/build-spec.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/policy.test.ts",
+    "test:node": "node --experimental-strip-types --test tests/node-executor.test.ts",
+    "node:serve": "node src/node-main.ts",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "dry-run": "wrangler deploy --dry-run --outdir dist",
